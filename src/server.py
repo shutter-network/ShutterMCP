@@ -22,13 +22,14 @@ import os
 import sys
 import datetime
 import json
-import base64
 import hashlib
 import secrets
 import requests
 from dateutil.parser import parse as parse_date
 from dateutil.relativedelta import relativedelta
 from mcp.server.fastmcp import FastMCP
+
+from shutter_crypto import decrypt as shutter_decrypt, encrypt as shutter_encrypt
 
 # Import for custom routes (will be available when FastMCP runs)
 try:
@@ -151,7 +152,7 @@ class ShutterTimelock:
         Raises:
             requests.RequestException: If API call fails
         """
-        url = f"{self.api_base}/register_identity"
+        url = f"{self.api_base}/time/register_identity"
         payload = {
             "decryptionTimestamp": timestamp,
             "identityPrefix": identity_prefix
@@ -171,7 +172,7 @@ class ShutterTimelock:
         Raises:
             requests.RequestException: If API call fails
         """
-        url = f"{self.api_base}/get_data_for_encryption"
+        url = f"{self.api_base}/time/get_data_for_encryption"
         params = {"address": self.registry_address}
         
         response = requests.get(url, params=params, timeout=30)
@@ -189,9 +190,10 @@ class ShutterTimelock:
             Decryption key data or None if not yet available
             
         Raises:
-            requests.RequestException: If API call fails (except 404)
+            requests.RequestException: If API call fails, other than for a key
+                that has not been released yet
         """
-        url = f"{self.api_base}/get_decryption_key"
+        url = f"{self.api_base}/time/get_decryption_key"
         params = {"identity": identity}
         
         try:
@@ -201,34 +203,51 @@ class ShutterTimelock:
         except requests.exceptions.HTTPError as e:
             if e.response.status_code == 404:
                 return None  # Key not yet available
+            if e.response.status_code == 400:
+                # The API answers 400 both before the decryption timestamp
+                # ("timestamp not reached yet, ...") and while the registration
+                # transaction is still pending ("identity has not been registerd yet")
+                try:
+                    description = e.response.json().get("description", "")
+                except ValueError:
+                    description = ""
+                if "not reached yet" in description or "has not been regist" in description:
+                    return None  # Key not yet available
             raise
     
-    def encrypt_message_simple(self, message: str, identity: str, eon_key: str) -> str:
+    def encrypt_message(self, message: str, identity: str, eon_key: str) -> str:
         """
-        Simple encryption placeholder (demo implementation).
+        Encrypt a message with Shutter threshold encryption.
         
-        Note: This is a demo implementation. In production, you would use
-        the actual Shutter encryption algorithm with the provided eon_key.
+        The ciphertext uses the same format as the Shutter SDK, so it can also be
+        decrypted with the SDK or the Shutter API's /decrypt_commitment endpoint.
         
         Args:
             message: Message to encrypt
-            identity: Identity for decryption
-            eon_key: Encryption key from Shutter API
+            identity: Identity returned by register_identity
+            eon_key: Eon public key returned by register_identity
             
         Returns:
-            Base64-encoded encrypted data
+            Hex-encoded (0x-prefixed) ciphertext
         """
-        encrypted_data = {
-            "message": message,
-            "identity": identity,
-            "eon_key": eon_key,
-            "encrypted": True,
-            "note": "Demo implementation using Shutter Network timelock encryption"
-        }
+        ciphertext = shutter_encrypt(message.encode("utf-8"), identity, eon_key)
+        return "0x" + ciphertext.hex()
+    
+    def decrypt_message(self, encrypted_data: str, decryption_key: str) -> str:
+        """
+        Decrypt a ciphertext from encrypt_message with the released decryption key.
         
-        json_str = json.dumps(encrypted_data)
-        encoded = base64.b64encode(json_str.encode()).decode()
-        return f"SHUTTER_ENCRYPTED:{encoded}"
+        Args:
+            encrypted_data: Hex-encoded ciphertext
+            decryption_key: Epoch secret key released by the keypers
+            
+        Returns:
+            The decrypted message
+            
+        Raises:
+            ShutterCryptoError: If the ciphertext is malformed or the key does not match
+        """
+        return shutter_decrypt(encrypted_data, decryption_key).decode("utf-8")
 
 # Initialize the timelock handler
 timelock = ShutterTimelock()
@@ -327,17 +346,14 @@ def timelock_encrypt(message: str, unlock_time: str) -> str:
         # Register identity with Shutter API
         registration = timelock.register_identity(timestamp, identity_prefix)
         
-        # Get encryption data
-        encryption_data = timelock.get_encryption_data()
-        
-        # Extract identity from the correct location in the response
-        # The Shutter API returns: {"message": {"identity": "...", "tx_hash": "...", ...}}
+        # Extract identity and eon key from the registration response
+        # The Shutter API returns: {"message": {"identity": "...", "eon_key": "...", "tx_hash": "...", ...}}
         identity = registration["message"]["identity"]
         tx_hash = registration["message"].get("tx_hash")
-        eon_key = encryption_data["message"].get("eon_key", "demo_key")
+        eon_key = registration["message"]["eon_key"]
         
         # Encrypt the message
-        encrypted_message = timelock.encrypt_message_simple(message, identity, eon_key)
+        encrypted_message = timelock.encrypt_message(message, identity, eon_key)
         
         # Create user-friendly response
         result = {
@@ -435,22 +451,21 @@ def decrypt_timelock_message(identity: str, encrypted_data: str) -> str:
                 "identity": identity
             }, indent=2)
         
-        # Decrypt the message
-        if encrypted_data.startswith("SHUTTER_ENCRYPTED:"):
-            encoded_data = encrypted_data.replace("SHUTTER_ENCRYPTED:", "")
-            json_str = base64.b64decode(encoded_data).decode()
-            data = json.loads(json_str)
-            
+        # Decrypt the message with the released key
+        try:
+            decrypted_message = timelock.decrypt_message(
+                encrypted_data.strip(), decryption_data["message"]["decryption_key"]
+            )
             result = {
                 "status": "success",
-                "decrypted_message": data["message"],
+                "decrypted_message": decrypted_message,
                 "identity": identity,
                 "note": "Message successfully decrypted using Shutter timelock"
             }
-        else:
+        except ValueError as e:  # ShutterCryptoError, bad hex or non-UTF-8 plaintext
             result = {
                 "status": "error",
-                "error": "Invalid encrypted data format",
+                "error": f"Invalid encrypted data or wrong identity: {e}",
                 "identity": identity
             }
         

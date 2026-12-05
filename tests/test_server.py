@@ -23,6 +23,10 @@ from server import (
     get_unix_timestamp,
     timelock_encrypt,
 )
+from shutter_crypto import G2, _encode_g2, multiply
+
+# A valid eon public key (G2 point) for mocked API responses
+TEST_EON_KEY = "0x" + _encode_g2(multiply(G2, 12345)).hex()
 
 class TestShutterTimelock:
     """Test the ShutterTimelock class functionality."""
@@ -144,14 +148,14 @@ class TestIntegration:
             "message": {
                 "identity": "0x1234567890abcdef",
                 "tx_hash": "0xabcdef1234567890",
-                "eon_key": "0xdeadbeef"
+                "eon_key": TEST_EON_KEY
             }
         }
         mock_post.return_value.raise_for_status.return_value = None
         
         mock_get.return_value.json.return_value = {
             "message": {
-                "eon_key": "0xdeadbeef"
+                "eon_key": TEST_EON_KEY
             }
         }
         mock_get.return_value.raise_for_status.return_value = None
@@ -164,6 +168,8 @@ class TestIntegration:
         data = json.loads(result)
         assert data["status"] == "success"
         assert "encrypted_data" in data
+        assert data["encrypted_data"].startswith("0x03")
+        assert "test message".encode().hex() not in data["encrypted_data"]
         assert "identity" in data
         assert "instructions" in data
 
