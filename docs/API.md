@@ -51,7 +51,7 @@ Encrypt a message with timelock encryption using Shutter Network.
 ```json
 {
   "status": "success",
-  "encrypted_data": "SHUTTER_ENCRYPTED:eyJtZXNzYWdlIjoi...",
+  "encrypted_data": "0x03a5f1c2e8...",
   "identity": "0xa46c19255c3b735f2517483186c4a7c9e721bb28...",
   "unlock_timestamp": 1721905313,
   "unlock_date": "2024-07-25 12:15:13 UTC",
@@ -284,8 +284,7 @@ The server supports flexible time expression parsing:
 
 ## Security Considerations
 
-- **Demo Encryption**: Current implementation uses demo encryption
-- **Production Use**: Implement proper Shutter encryption algorithms
+- **Encryption**: Messages are encrypted locally with Shutter threshold encryption (`src/shutter_crypto.py`, unaudited); `encrypted_data` is a hex ciphertext in the Shutter SDK format
 - **Identity Storage**: Store identities securely for future decryption
 - **Network Security**: Use HTTPS in production
 

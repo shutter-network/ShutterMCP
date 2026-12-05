@@ -13,10 +13,10 @@ A Model Context Protocol (MCP) server that provides timelock encryption capabili
 
 ## Important Notice
 
-**ALPHA SOFTWARE**: This is experimental software using the Shutter Network testnet deployment (Gnosis Chiado). Do not use for production or sensitive data. The encryption implementation is for demonstration purposes only.
+**ALPHA SOFTWARE**: This is experimental software using the Shutter Network testnet deployment (Gnosis Chiado). Do not use for production or sensitive data.
 
 **Current Limitations:**
-- Demo encryption algorithm (not production-grade Shutter encryption)
+- Encryption uses a pure-Python port of the Shutter SDK's encryption (`src/shutter_crypto.py`), checked against the SDK's test vectors but not audited
 - Testnet deployment (Chiado testnet only)
 - No data persistence guarantees
 - API may change without notice
@@ -227,7 +227,8 @@ curl http://localhost:5002/health
 ```
 shutter-mcp-server/
 ├── src/
-│   └── server.py              # Main server implementation
+│   ├── server.py              # Main server implementation
+│   └── shutter_crypto.py      # Shutter encryption (port of the Shutter SDK)
 ├── scripts/
 │   ├── deploy.sh              # Deployment script
 │   └── start.sh               # Start script
@@ -247,14 +248,13 @@ shutter-mcp-server/
 
 **IMPORTANT: This is alpha software with significant limitations:**
 
-- **Demo Implementation**: Current encryption is for demonstration purposes only
+- **Unaudited Encryption Code**: `src/shutter_crypto.py` matches the Shutter SDK's test vectors but has not been audited
 - **Testnet Only**: Uses Chiado testnet - not suitable for production data
-- **No Production Encryption**: Does not implement full Shutter encryption algorithms yet
 - **Experimental Status**: API and functionality may change without notice
 - **No Data Guarantees**: No persistence or availability guarantees
 
 **For Production Use:**
-- Implement proper Shutter encryption algorithms
+- Have the encryption code audited
 - Use mainnet deployment when available
 - Add authentication and access controls
 - Implement proper key management

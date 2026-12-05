@@ -16,7 +16,17 @@ import os
 # Add src to path for imports
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), '..', 'src'))
 
-from server import ShutterTimelock, mcp
+from server import (
+    ShutterTimelock,
+    explain_timelock_encryption,
+    get_current_time,
+    get_unix_timestamp,
+    timelock_encrypt,
+)
+from shutter_crypto import G2, _encode_g2, multiply
+
+# A valid eon public key (G2 point) for mocked API responses
+TEST_EON_KEY = "0x" + _encode_g2(multiply(G2, 12345)).hex()
 
 class TestShutterTimelock:
     """Test the ShutterTimelock class functionality."""
@@ -86,7 +96,7 @@ class TestMCPTools:
     async def test_get_current_time(self):
         """Test get_current_time tool."""
         # Mock the tool call
-        result = await mcp._mcp_server._tools["get_current_time"].func()
+        result = get_current_time()
         
         # Should return a string with UTC timestamp
         assert isinstance(result, str)
@@ -99,7 +109,7 @@ class TestMCPTools:
     async def test_get_unix_timestamp(self):
         """Test get_unix_timestamp tool."""
         # Test with "now"
-        result = await mcp._mcp_server._tools["get_unix_timestamp"].func("now")
+        result = get_unix_timestamp("now")
         data = json.loads(result)
         
         assert "unix_timestamp" in data
@@ -109,7 +119,7 @@ class TestMCPTools:
     @pytest.mark.asyncio
     async def test_explain_timelock_encryption(self):
         """Test explain_timelock_encryption tool."""
-        result = await mcp._mcp_server._tools["explain_timelock_encryption"].func()
+        result = explain_timelock_encryption()
         data = json.loads(result)
         
         expected_keys = [
@@ -138,26 +148,28 @@ class TestIntegration:
             "message": {
                 "identity": "0x1234567890abcdef",
                 "tx_hash": "0xabcdef1234567890",
-                "eon_key": "0xdeadbeef"
+                "eon_key": TEST_EON_KEY
             }
         }
         mock_post.return_value.raise_for_status.return_value = None
         
         mock_get.return_value.json.return_value = {
             "message": {
-                "eon_key": "0xdeadbeef"
+                "eon_key": TEST_EON_KEY
             }
         }
         mock_get.return_value.raise_for_status.return_value = None
         
         # Test timelock_encrypt tool
-        result = await mcp._mcp_server._tools["timelock_encrypt"].func(
+        result = timelock_encrypt(
             "test message", "1 hour from now"
         )
         
         data = json.loads(result)
         assert data["status"] == "success"
         assert "encrypted_data" in data
+        assert data["encrypted_data"].startswith("0x03")
+        assert "test message".encode().hex() not in data["encrypted_data"]
         assert "identity" in data
         assert "instructions" in data
 

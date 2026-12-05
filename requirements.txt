@@ -4,13 +4,18 @@
 fastapi>=0.104.0
 uvicorn[standard]>=0.24.0
 starlette>=0.27.0
-mcp>=1.0.0
+# server.py imports mcp.server.fastmcp, which mcp 2.x no longer has
+mcp>=1.0.0,<2
 
 # Date and time parsing
 python-dateutil>=2.8.2
 
 # HTTP requests
 requests>=2.31.0
+
+# Shutter encryption (BLS12-381 pairings and keccak256, used by src/shutter_crypto.py)
+py_ecc>=7
+pycryptodome>=3.15
 
 # CORS middleware (included with FastAPI but listed for clarity)
 # fastapi already includes starlette which includes CORS
