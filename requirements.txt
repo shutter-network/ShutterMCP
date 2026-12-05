@@ -4,7 +4,8 @@
 fastapi>=0.104.0
 uvicorn[standard]>=0.24.0
 starlette>=0.27.0
-mcp>=1.0.0
+# server.py imports mcp.server.fastmcp, which mcp 2.x no longer has
+mcp>=1.0.0,<2
 
 # Date and time parsing
 python-dateutil>=2.8.2
